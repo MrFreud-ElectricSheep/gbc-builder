@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GBC Builder</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #111118; --surface: #17171f; --surface2: #1f1f2a; --surface3: #272736;
+      --accent: #7eb8f7; --text: #dce2f0; --text-muted: #5e6280;
+      --border: rgba(255,255,255,0.07); --photo-bg: #d4d4d4; --r: 14px;
+    }
+    body { background: var(--bg); color: var(--text);
+           font-family: -apple-system, BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif; }
+    .app { max-width: 1080px; margin: 0 auto; padding: 36px 24px 80px; }
+
+    header { text-align: center; margin-bottom: 44px; }
+    header h1 { font-size: 2.2rem; font-weight: 800; color: var(--accent); letter-spacing: -0.5px; }
+    header p  { color: var(--text-muted); margin-top: 6px; }
+
+    .main { display: grid; grid-template-columns: 310px 1fr; gap: 40px; align-items: start; }
+    @media(max-width:800px){ .main{grid-template-columns:1fr;} .preview-panel{position:static!important;} }
+
+    /* ── Preview column ── */
+    .preview-panel { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 12px; }
+
+    /* Photo card with grey background matching the product shots */
+    .photo-card {
+      background: var(--photo-bg);
+      border-radius: var(--r);
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.7), 0 2px 8px rgba(0,0,0,0.5);
+    }
+
+    /* Main shell preview — square aspect */
+    .main-card {
+      aspect-ratio: 1;
+      width: 100%;
+    }
+    .main-card canvas, .main-card img.product-img {
+      width: 100%; height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* Canvas composite */
+    #composite-canvas { display: block; width: 100%; height: 100%; }
+
+    /* Name label overlay */
+    .photo-name {
+      position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.55); color: #fff;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.5px;
+      padding: 3px 10px; border-radius: 20px;
+      white-space: nowrap; pointer-events: none;
+    }
+
+    /* Components row: buttons + pads */
+    .comp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .comp-card {
+      background: var(--photo-bg);
+      border-radius: 10px;
+      overflow: hidden;
+      aspect-ratio: 1;
+      position: relative;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+    .comp-card img {
+      width: 100%; height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .comp-label {
+      position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.50); color: rgba(255,255,255,0.85);
+      font-size: 10px; font-weight: 600; letter-spacing: 0.5px;
+      padding: 2px 8px; border-radius: 20px; white-space: nowrap;
+    }
+
+    /* Fallback colored div when no photo */
+    .color-fill {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; color: rgba(0,0,0,0.4); font-weight: 500;
+    }
+
+    /* ── Selectors ── */
+    .selectors-panel { display: flex; flex-direction: column; gap: 22px; }
+    .sel-section {
+      background: var(--surface); border-radius: var(--r); padding: 18px 18px 14px;
+      border: 1px solid var(--border); transition: border-color .3s, box-shadow .3s;
+    }
+    .sel-section.flash {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(126,184,247,.1), inset 0 0 20px rgba(126,184,247,.05);
+    }
+    .sel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .sel-icon { font-size: 14px; line-height: 1; }
+    .sel-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; }
+    .sel-active { margin-left: auto; font-size: 13px; color: var(--accent); font-weight: 500;
+                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+
+    /* Swatches */
+    .swatches { display: flex; flex-wrap: wrap; gap: 7px; }
+    .swatch {
+      width: 38px; height: 38px; border-radius: 10px; cursor: pointer;
+      border: 2px solid rgba(255,255,255,0.1); flex-shrink: 0; position: relative;
+      background: #555; background-size: 260%; background-position: center;
+      transition: transform .12s, border-color .15s, box-shadow .15s;
+      overflow: hidden;
+    }
+    .swatch:hover { transform: scale(1.16); border-color: rgba(255,255,255,.3); z-index: 5; }
+    .swatch.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(126,184,247,.28);
+      transform: scale(1.08);
+    }
+    .swatch.active::after {
+      content: '✓'; position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; color: rgba(255,255,255,.95);
+      text-shadow: 0 1px 4px rgba(0,0,0,.9); border-radius: 8px;
+      background: rgba(0,0,0,0.15);
+    }
+    /* Clear indicator: dashed border */
+    .swatch.is-clear { border-style: dashed; }
+    .swatch.is-clear.active { border-color: var(--accent); border-style: dashed; }
+
+    /* Legend */
+    .legend { display: flex; gap: 14px; margin-top: 9px; }
+    .leg { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-muted); }
+    .leg-dot { width: 10px; height: 10px; border-radius: 3px; background: #666; border: 1.5px solid rgba(255,255,255,.1); }
+    .leg-dot.clear { border-style: dashed; background: repeating-linear-gradient(-45deg,#2a2a2a 0,#2a2a2a 2px,#1a1a1a 2px,#1a1a1a 5px); }
+
+    /* ── Summary ── */
+    .summary { margin-top: 28px; background: var(--surface); border-radius: var(--r); padding: 20px; border: 1px solid var(--border); }
+    .sum-head { display: flex; align-items: center; gap: 9px; margin-bottom: 16px; }
+    .sum-head::before { content:''; display:block; width:3px; height:16px; background:var(--accent); border-radius:2px; }
+    .sum-head h2 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; }
+    .sum-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; }
+    @media(max-width:560px){ .sum-grid{grid-template-columns:1fr;} }
+    .sum-item { display: flex; align-items: center; gap: 12px; }
+    .sum-thumb {
+      width: 48px; height: 48px; border-radius: 8px; flex-shrink: 0;
+      background: var(--photo-bg); background-size: 260%; background-position: center;
+      border: 2px solid rgba(255,255,255,.1); overflow: hidden;
+    }
+    .sum-lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .8px; }
+    .sum-val { font-size: 14px; font-weight: 600; margin-top: 3px; }
+
+    #tip {
+      position: fixed; z-index: 2000; background: var(--surface3); color: var(--text);
+      padding: 5px 11px; border-radius: 6px; font-size: 12px;
+      border: 1px solid rgba(255,255,255,.1); pointer-events: none; display: none;
+      white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.5);
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <h1>GBC Builder</h1>
+    <p>Mix and match shells, buttons, and silicone pads</p>
+  </header>
+
+  <div class="main">
+
+    <!-- ══ PREVIEW ══ -->
+    <div class="preview-panel">
+
+      <!-- Main shell photo -->
+      <div class="photo-card main-card">
+        <img id="img-shell" class="product-img" src="" alt="" style="width:100%;height:100%;object-fit:contain;display:block;">
+        <div class="color-fill" id="shell-fill" style="display:none;"></div>
+        <div class="photo-name" id="preview-name">—</div>
+      </div>
+
+      <!-- Components row: buttons + pads -->
+      <div class="comp-row">
+        <div class="comp-card">
+          <img id="img-btn" src="" alt="buttons" onerror="this.style.opacity=0">
+          <div class="color-fill" id="btn-fill" style="display:none;background:#444;"></div>
+          <div class="comp-label">Buttons</div>
+        </div>
+        <div class="comp-card">
+          <img id="img-pad" src="" alt="pads" onerror="this.style.opacity=0">
+          <div class="color-fill" id="pad-fill" style="display:none;background:#444;"></div>
+          <div class="comp-label">Silicone Pads</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ══ SELECTORS ══ -->
+    <div class="selectors-panel">
+
+      <div class="sel-section" id="sec-shell">
+        <div class="sel-head">
+          <span class="sel-icon">📦</span>
+          <span class="sel-title">Shell</span>
+          <span class="sel-active" id="lbl-shell">—</span>
+        </div>
+        <div class="swatches" id="sw-shell"></div>
+        <div class="legend">
+          <div class="leg"><div class="leg-dot"></div>Solid</div>
+          <div class="leg"><div class="leg-dot clear"></div>Transparent / Clear</div>
+        </div>
+      </div>
+
+      <div class="sel-section" id="sec-btn">
+        <div class="sel-head">
+          <span class="sel-icon">🔴</span>
+          <span class="sel-title">Buttons (A · B · D-Pad)</span>
+          <span class="sel-active" id="lbl-btn">—</span>
+        </div>
+        <div class="swatches" id="sw-btn"></div>
+        <div class="legend">
+          <div class="leg"><div class="leg-dot"></div>Solid</div>
+          <div class="leg"><div class="leg-dot clear"></div>Transparent / Clear</div>
+        </div>
+      </div>
+
+      <div class="sel-section" id="sec-pad">
+        <div class="sel-head">
+          <span class="sel-icon">⬛</span>
+          <span class="sel-title">Silicone Pads / Membranes</span>
+          <span class="sel-active" id="lbl-pad">—</span>
+        </div>
+        <div class="swatches" id="sw-pad"></div>
+        <div class="legend">
+          <div class="leg"><div class="leg-dot"></div>Solid</div>
+          <div class="leg"><div class="leg-dot clear"></div>Transparent / Clear</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ══ SUMMARY ══ -->
+  <div class="summary">
+    <div class="sum-head"><h2>Your Build</h2></div>
+    <div class="sum-grid">
+      <div class="sum-item">
+        <div class="sum-thumb" id="sum-shell-thumb"></div>
+        <div><div class="sum-lbl">Shell</div><div class="sum-val" id="sum-shell-name">—</div></div>
+      </div>
+      <div class="sum-item">
+        <div class="sum-thumb" id="sum-btn-thumb"></div>
+        <div><div class="sum-lbl">Buttons</div><div class="sum-val" id="sum-btn-name">—</div></div>
+      </div>
+      <div class="sum-item">
+        <div class="sum-thumb" id="sum-pad-thumb"></div>
+        <div><div class="sum-lbl">Silicone Pads</div><div class="sum-val" id="sum-pad-name">—</div></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+<div id="tip"></div>
+
+<script>
+const CDN = './images/';
+
+/* ── DATA ──────────────────────────────────────────── */
+const shells = [
+  { name:"GB grey",             color:"#8E9BA4", border:"#6a7880" },
+  { name:"Pure white",          color:"#F2F2F2", border:"#c0c0c0", img:"purewhite_8ca19c51-a601-409d-9115-e9fc0bb5f58d.jpg" },
+  { name:"BLACK",               color:"#1c1c1e", border:"#080808", img:"Black_52ec0cc7-3f4d-4f98-a585-24559cd15aa8.jpg" },
+  { name:"PINK",                color:"#FF79B0", border:"#cc4488", img:"pink_abfd9f02-2fc8-4002-9fb5-d27dbbcad9c4.jpg" },
+  { name:"Orange",              color:"#FF8820", border:"#cc5500", img:"orange_4caeb65c-fabc-45e7-93eb-046fcb0b17df.jpg" },
+  { name:"Purple",              color:"#7B2D8B", border:"#550066", img:"purple.jpg" },
+  { name:"Atomic purple",       color:"#7038A8", border:"#4a1888", img:"atomicpurple.jpg" },
+  { name:"Mint green",          color:"#82E8A0", border:"#44bb66", img:"DPP_544_1add7859-be2c-48ad-b3c8-d8d85d557f41.jpg" },
+  { name:"BABY green",          color:"#6ED87A", border:"#44aa55", img:"BABYBLUE.jpg" },
+  { name:"Fluorescent yellow",  color:"#CCFF00", border:"#88bb00", img:"5269.jpg" },
+  { name:"Earthy yellow",       color:"#C8A44A", border:"#997733", img:"DPP_536_87daa5f7-a660-4418-abb8-473b0c0cc755.jpg" },
+  { name:"Clear",               color:"rgba(210,225,245,0.28)", border:"#8899aa", img:"Clear.jpg",                                              clear:true },
+  { name:"Clear green",         color:"rgba(70,200,88,0.36)",   border:"#3a9a4a", img:"atomicgreen.jpg",                                        clear:true },
+  { name:"Clear yellow",        color:"rgba(232,232,60,0.36)",  border:"#aaaa00", img:"Clearyellow_074fc6b6-a870-472d-8a6c-39a9ad7ba5f9.jpg",  clear:true },
+  { name:"Clear royal blue",    color:"rgba(42,90,216,0.42)",   border:"#2244aa", img:"navyblue.jpg",                                           clear:true },
+  { name:"Clear orange",        color:"rgba(255,108,0,0.38)",   border:"#aa5500",                                                               clear:true },
+  { name:"Clear purple",        color:"rgba(132,65,215,0.42)",  border:"#7755aa", img:"DPP_513.jpg",                                            clear:true },
+  { name:"Clear luminous blue", color:"rgba(0,168,255,0.42)",   border:"#0088cc", img:"Clearluminousblue.jpg",                                  clear:true },
+  { name:"Clear Black",         color:"rgba(14,14,16,0.62)",    border:"#111111", img:"ClearBlack_3b2cfa1b-88fe-4d6e-977e-b84bb1da2162.jpg",   clear:true },
+  { name:"Clear deep red",      color:"rgba(152,6,6,0.46)",     border:"#660000", img:"Cleardeepred_b1dad986-471f-43db-b487-70511ee7d445.jpg", clear:true },
+];
+
+const buttons = [
+  { name:"Classic GB",           color:"#C8B9A8", border:"#998877", img:"ClassicGB.jpg" },
+  { name:"Black",                color:"#1c1c1e", border:"#080808", img:"Black_1868dfc2-3460-4b46-8a7b-187d67f8dcb1.jpg" },
+  { name:"Pure white",           color:"#F2F2F2", border:"#bbbbbb", img:"purewhite_93b3785c-e6d8-4afe-bd78-f466c25a6dfc.jpg" },
+  { name:"Gray",                 color:"#888890", border:"#555560", img:"gray_062e470e-f124-4ae3-b675-5186cf9a77aa.jpg" },
+  { name:"Red",                  color:"#DD2020", border:"#aa0000", img:"Red_71585be3-9cdf-4b7e-a05b-e669039806f8.jpg" },
+  { name:"Yellow",               color:"#FFD020", border:"#ccaa00", img:"yellow_e333b4cd-23a1-432b-95ce-b0e972dc87f8.jpg" },
+  { name:"Pink",                 color:"#FF79B0", border:"#cc4488", img:"Pink_b23702c8-b9dc-4bdb-9ef6-5c0378a6c744.jpg" },
+  { name:"Baby green",           color:"#6ED87A", border:"#44aa55", img:"babyblue_6945dead-dc87-4ea6-ad15-b3310f2929a7.jpg" },
+  { name:"Tender green",         color:"#88EE88", border:"#44bb44", img:"Green.jpg" },
+  { name:"Grey Blue",            color:"#6878A0", border:"#445566", img:"GreyBlue.jpg" },
+  { name:"Lake blue",            color:"#4482C8", border:"#335588", img:"lakeblue.jpg" },
+  { name:"Clear",                color:"rgba(205,220,245,0.33)", border:"#8899aa", img:"Clear_6e99eb5f-f40c-495c-aa0f-a5ba9ff11cfb.jpg",       clear:true },
+  { name:"Clear Black",          color:"rgba(14,14,16,0.62)",    border:"#111111", img:"ClearBlack_c1ef7c50-b9df-418f-9262-c879d06cf79c.jpg",  clear:true },
+  { name:"Clear blue",           color:"rgba(72,152,255,0.42)",  border:"#4488cc", img:"clear_blue_4d169913-0478-4be6-874b-a1f04dd66112.jpg",  clear:true },
+  { name:"Clear green",          color:"rgba(70,200,88,0.36)",   border:"#3a9a4a", img:"Clear_green.jpg",                                       clear:true },
+  { name:"Clear lemon yellow",   color:"rgba(232,236,82,0.42)",  border:"#aaaa00", img:"Clear_lemon_yellow.jpg",                                clear:true },
+  { name:"Clear mei red",        color:"rgba(192,14,112,0.42)",  border:"#990066", img:"Clear_mei_red.jpg",                                     clear:true },
+  { name:"Clear orange",         color:"rgba(255,108,0,0.38)",   border:"#aa5500", img:"Clear_orange.jpg",                                      clear:true },
+  { name:"Clear pearl",          color:"rgba(232,232,246,0.46)", border:"#aaaaaa", img:"Clear_pearl.jpg",                                       clear:true },
+  { name:"Clear purple",         color:"rgba(132,65,215,0.42)",  border:"#7755aa", img:"Clear_purple.jpg",                                      clear:true },
+  { name:"Pearlescent",          color:"rgba(225,225,255,0.46)", border:"#aaaacc", img:"Clear_pearl.jpg",                                       clear:true },
+];
+
+const pads = [
+  { name:"Original Color",      color:"#B8B8C0", border:"#888890", img:"DPP_616.jpg" },
+  { name:"White",               color:"#F2F2F2", border:"#cccccc", img:"DPP_613.jpg" },
+  { name:"Black",               color:"#1c1c1e", border:"#080808", img:"DPP_614.jpg" },
+  { name:"Red",                 color:"#DD2020", border:"#aa0000", img:"DPP_517.jpg" },
+  { name:"Yellow",              color:"#FFD020", border:"#ccaa00", img:"DPP_522.jpg" },
+  { name:"Pink",                color:"#FF79B0", border:"#cc4488", img:"DPP_615.jpg" },
+  { name:"Purple",              color:"#7B2D8B", border:"#550066", img:"DPP_525.jpg" },
+  { name:"Baby Green",          color:"#6ED87A", border:"#44aa55", img:"DPP_523.jpg" },
+  { name:"Tender Green",        color:"#88EE88", border:"#44bb44", img:"DPP_518.jpg" },
+  { name:"Lake Blue",           color:"#4482C8", border:"#335588", img:"DPP_521.jpg" },
+  { name:"Grey Blue",           color:"#6878A0", border:"#445566", img:"DPP_520.jpg" },
+  { name:"Dark Blue",           color:"#1A1A9A", border:"#000088", img:"DPP_515.jpg" },
+  { name:"Clear White",         color:"rgba(240,240,255,0.42)", border:"#bbbbcc", img:"DPP_612.jpg", clear:true },
+  { name:"Clear Black",         color:"rgba(14,14,16,0.62)",    border:"#111111", img:"DPP_617.jpg", clear:true },
+  { name:"Clear Green",         color:"rgba(70,200,88,0.36)",   border:"#3a9a4a", img:"DPP_611.jpg", clear:true },
+  { name:"Clear Pink",          color:"rgba(255,140,172,0.42)", border:"#cc8899", img:"DPP_519.jpg", clear:true },
+  { name:"Clear Orange",        color:"rgba(255,108,0,0.38)",   border:"#aa5500", img:"DPP_516.jpg", clear:true },
+  { name:"Clear Lemon Yellow",  color:"rgba(232,236,82,0.42)",  border:"#aaaa00", img:"5a0a7d575fe4e47ba24342f9267b232a.jpg", clear:true },
+  { name:"Clear Purple",        color:"rgba(132,65,215,0.42)",  border:"#7755aa", img:"GBC_4217d80f-6866-4436-afd6-91d8e90d6386.jpg", clear:true },
+];
+
+/* ── STATE ─────────────────────────────────────────── */
+let state = { shell: shells[0], btn: buttons[0], pad: pads[0] };
+
+/* ── APPLY ─────────────────────────────────────────── */
+function applyShell(item) {
+  state.shell = item;
+  document.getElementById('lbl-shell').textContent = item.name;
+  document.getElementById('preview-name').textContent = item.name;
+  setSummaryThumb('sum-shell-thumb', 'sum-shell-name', item);
+
+  const imgEl = document.getElementById('img-shell');
+  const fill  = document.getElementById('shell-fill');
+  if (item.img) {
+    imgEl.src = CDN + item.img;
+    imgEl.style.display = 'block';
+    fill.style.display = 'none';
+  } else {
+    imgEl.src = '';
+    imgEl.style.display = 'none';
+    fill.style.display = 'flex';
+    fill.style.background = item.color;
+  }
+}
+
+function applyButton(item) {
+  state.btn = item;
+  document.getElementById('lbl-btn').textContent = item.name;
+  setSummaryThumb('sum-btn-thumb', 'sum-btn-name', item);
+
+  const btnImg = document.getElementById('img-btn');
+  if (item.img) {
+    btnImg.src = CDN + item.img;
+    btnImg.style.opacity = '';
+    document.getElementById('btn-fill').style.display = 'none';
+  } else {
+    btnImg.src = '';
+    document.getElementById('btn-fill').style.display = 'flex';
+    document.getElementById('btn-fill').style.background = item.color;
+  }
+}
+
+function applyPad(item) {
+  state.pad = item;
+  document.getElementById('lbl-pad').textContent = item.name;
+  setSummaryThumb('sum-pad-thumb', 'sum-pad-name', item);
+
+  const padImg = document.getElementById('img-pad');
+  if (item.img) {
+    padImg.src = CDN + item.img;
+    padImg.style.opacity = '';
+    document.getElementById('pad-fill').style.display = 'none';
+  } else {
+    padImg.src = '';
+    document.getElementById('pad-fill').style.display = 'flex';
+    document.getElementById('pad-fill').style.background = item.color;
+  }
+}
+
+function setSummaryThumb(thumbId, nameId, item) {
+  const t = document.getElementById(thumbId);
+  if (item.img) {
+    t.style.backgroundImage = `url(${CDN + item.img})`;
+    t.style.backgroundSize  = '220%';
+    t.style.backgroundPosition = 'center';
+    t.style.backgroundColor = '';
+  } else {
+    t.style.backgroundImage = 'none';
+    t.style.backgroundColor = item.color;
+  }
+  document.getElementById(nameId).textContent = item.name;
+}
+
+/* ── SWATCHES ──────────────────────────────────────── */
+function makeSwatches(containerId, data, applyFn) {
+  const box = document.getElementById(containerId);
+  data.forEach((item, i) => {
+    const el = document.createElement('div');
+    el.className = 'swatch' + (item.clear ? ' is-clear' : '') + (i === 0 ? ' active' : '');
+
+    if (item.img) {
+      el.style.backgroundImage = `url(${CDN + item.img})`;
+      el.style.backgroundSize  = '260%';
+      el.style.backgroundPosition = 'center';
+    } else {
+      el.style.background = item.color;
+      el.style.borderColor = item.border;
+    }
+
+    el.addEventListener('mouseenter', e => showTip(e, item.name));
+    el.addEventListener('mousemove',  e => moveTip(e));
+    el.addEventListener('mouseleave', hideTip);
+    el.addEventListener('click', () => {
+      box.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+      el.classList.add('active');
+      applyFn(item);
+    });
+    box.appendChild(el);
+  });
+}
+
+/* ── TOOLTIP ───────────────────────────────────────── */
+const tipEl = document.getElementById('tip');
+function showTip(e,t){ tipEl.textContent=t; tipEl.style.display='block'; moveTip(e); }
+function moveTip(e)  { tipEl.style.left=(e.clientX+14)+'px'; tipEl.style.top=(e.clientY-32)+'px'; }
+function hideTip()   { tipEl.style.display='none'; }
+
+/* ── JUMP TO SECTION ───────────────────────────────── */
+function flash(id){
+  const el=document.getElementById(id);
+  el.scrollIntoView({behavior:'smooth',block:'center'});
+  el.classList.add('flash');
+  setTimeout(()=>el.classList.remove('flash'),900);
+}
+
+/* ── INIT ──────────────────────────────────────────── */
+makeSwatches('sw-shell', shells,  applyShell);
+makeSwatches('sw-btn',   buttons, applyButton);
+makeSwatches('sw-pad',   pads,    applyPad);
+
+applyShell(shells[0]);
+applyButton(buttons[0]);
+applyPad(pads[0]);
+</script>
+</body>
+</html>

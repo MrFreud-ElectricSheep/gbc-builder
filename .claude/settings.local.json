@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:funnyplaying.com)",
+      "Bash(mkdir -p \"C:\\\\Users\\\\fabio\\\\GBC Preview\\\\.claude\")",
+      "mcp__Claude_Preview__preview_start",
+      "Bash(gh --version)",
+      "Bash(git --version)"
+    ]
+  }
+}
